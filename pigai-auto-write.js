@@ -2,7 +2,7 @@
 // @name         批改网 AI 写作助手
 // @namespace    http://tampermonkey.net/
 // @version      1.0
-// @description  批改网作文 AI 辅助脚本，支持复制题目、生成作文、润色改写、填入作文框和可选自动提交
+// @description  批改网作文 AI 辅助脚本，支持复制题目、生成作文、填入作文框
 // @author       You
 // @match        https://www.pigai.org/*
 // @match        https://pigai.org/*
@@ -308,15 +308,6 @@
             ? '\n- 写得像真实学生临场完成：允许少量自然但不影响得分的表达朴素感，避免模板腔、AI腔、过度工整的排比和明显套话\n- 不要使用过于高级或罕见的词汇，不要每段都使用相同连接词，不要写得像范文机器生成'
             : '';
 
-        if (mode === 'polish') {
-            return `你是英语作文润色助手。请在保持原意和学生写作水平自然可信的前提下，润色下面这篇英文作文。\n\n要求：\n- ${levelProfile.prompt}\n- 修正语法、拼写、搭配和表达问题\n- 提升连贯性和句式多样性\n- 不要过度拔高到明显不像学生写作${naturalRequirement}\n- 只返回润色后的英文作文，不要解释，不要 Markdown\n\n作文题目/要求：\n${context.topic || '(页面未检测到题目)'}\n\n原作文：\n${essayText}`;
-        }
-
-        if (mode === 'improve') {
-            const feedback = getPigaiFeedbackText();
-            return `你是英语作文修改助手。下面是一篇已提交后得到批改网反馈的作文，请根据反馈继续完善。\n\n要求：\n- ${levelProfile.prompt}\n- ${wordRequirement}\n- 优先处理批改反馈中指出的拼写、用词、搭配和表达问题\n- 保持原文主要意思和段落结构，不要重写成完全不同的文章\n- 修改后仍像真实学生作文，不要过度模板化${naturalRequirement}\n- 只返回修改后的英文作文正文，不要解释，不要 Markdown\n\n作文题目/要求：\n${context.topic || '(页面未检测到题目)'}\n\n当前作文：\n${essayText}\n\n批改网反馈：\n${feedback || '(未检测到批改反馈，请主要按题目和原文自然完善)'}`;
-        }
-
         return `你是英语作文写作助手。请根据批改网作文题目写一篇英文作文。\n\n写作要求：\n- ${levelProfile.prompt}\n- ${wordRequirement}\n- 风格：${config.writingStyle}\n- 内容切题，结构完整，有开头、主体和结尾${naturalRequirement}\n- 只返回英文作文正文，不要标题、解释或 Markdown\n\n作文题目/要求：\n${context.topic || context.title || location.href}`;
     }
 
@@ -406,74 +397,6 @@
         } finally {
             state.isRunning = false;
         }
-    }
-
-    async function runPolish() {
-        if (state.isRunning) return;
-        const essayText = getCurrentEssayText();
-        if (!essayText) {
-            showStatus('作文框为空，请先输入或生成作文');
-            return;
-        }
-        state.isRunning = true;
-        state.currentMode = 'polish';
-        showStatus('AI 正在润色作文...');
-        try {
-            const context = getEssayContext();
-            const result = await callAI(buildPrompt('polish', context, essayText));
-            setResult(result);
-            showStatus('润色完成');
-            log('作文润色完成');
-            return result;
-        } catch (e) {
-            showStatus(e.message);
-            log(e.message);
-            return '';
-        } finally {
-            state.isRunning = false;
-        }
-    }
-
-    async function runImprove() {
-        if (state.isRunning) return;
-        const essayText = getCurrentEssayText() || state.currentResult;
-        if (!essayText) {
-            showStatus('未找到当前作文，请先生成或在作文框中输入内容');
-            return;
-        }
-        state.isRunning = true;
-        state.currentMode = 'improve';
-        showStatus('AI 正在根据批改反馈完善...');
-        try {
-            const context = getEssayContext();
-            const result = await callAI(buildPrompt('improve', context, essayText));
-            setResult(result);
-            showStatus('完善完成，可点击填入结果');
-            log('作文完善完成');
-            return result;
-        } catch (e) {
-            showStatus(e.message);
-            log(e.message);
-            return '';
-        } finally {
-            state.isRunning = false;
-        }
-    }
-
-    function getPigaiFeedbackText() {
-        const parts = [];
-        const seen = new Set();
-        document.querySelectorAll('tr, li, p, div, span, td').forEach(el => {
-            if (isScriptElement(el)) return;
-            if (el.closest('nav, header, footer, button, a, form, #pigai-ai-panel')) return;
-            const text = cleanText(el.innerText || el.textContent);
-            if (!text || text.length < 8 || text.length > 500 || seen.has(text)) return;
-            if (/学习提示|拼写错误|推荐表达|搭配|易混词汇|去提问|修改|详情|均有|意思相近|注意|检查/.test(text)) {
-                seen.add(text);
-                parts.push(text);
-            }
-        });
-        return parts.slice(0, 30).join('\n');
     }
 
     function setResult(text) {
@@ -671,13 +594,9 @@
 
                 <div class="pigai-control-group">
                     <button id="btn-generate" class="pigai-btn pigai-btn-purple">生成作文</button>
-                    <button id="btn-polish" class="pigai-btn pigai-btn-blue">润色改写</button>
-                </div>
-                <div class="pigai-control-group">
-                    <button id="btn-improve" class="pigai-btn pigai-btn-primary">根据批改继续完善</button>
-                </div>
-                <div class="pigai-control-group">
                     <button id="btn-copy-topic" class="pigai-btn pigai-btn-info">复制题目</button>
+                </div>
+                <div class="pigai-control-group">
                     <button id="btn-fill-result" class="pigai-btn pigai-btn-warning">填入结果</button>
                 </div>
 
@@ -824,14 +743,11 @@
     function bindActionEvents() {
         document.getElementById('btn-copy-topic').addEventListener('click', copyTopic);
         document.getElementById('btn-generate').addEventListener('click', runGenerate);
-        document.getElementById('btn-polish').addEventListener('click', runPolish);
-        document.getElementById('btn-improve').addEventListener('click', runImprove);
         document.getElementById('btn-fill-result').addEventListener('click', fillCurrentResult);
         document.getElementById('btn-fill-result-2').addEventListener('click', fillCurrentResult);
         document.getElementById('btn-copy-result').addEventListener('click', copyResult);
         document.getElementById('btn-test-api').addEventListener('click', testAPI);
         document.getElementById('cfg-level').addEventListener('change', () => syncLevelDefaults(true));
-        document.getElementById('chk-auto-submit').addEventListener('change', e => saveConfig({ autoSubmit: e.target.checked }));
         document.getElementById('btn-save-cfg').addEventListener('click', () => {
             const config = getConfigFromInputs();
             saveConfig({
